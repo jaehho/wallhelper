@@ -34,7 +34,8 @@ See `packaging/` for the recipe and the AUR workflow.
 ## Use
 
 ```
-wallhelper fetch [--wait]   pull the day's photo (what the systemd timer runs)
+wallhelper fetch            pull the day's photo, again if you deleted it
+wallhelper fetch --wait     what a timer runs: retries, and leaves a deleted photo deleted
 wallhelper set <image>      make a photo in the collection the wallpaper
 wallhelper delete           send what's on screen to the Trash
 wallhelper info             what's on screen and where it came from
@@ -111,7 +112,8 @@ the shipped sources stay shipped, so they keep improving.
   a log; the journal is the log.
   A second run the same day asks nobody when that note says today's photograph
   is still in the collection, and a photograph the source serves a second time
-  (Bing before it rolls over) counts as fetched.
+  (Bing before it rolls over) counts as fetched. So does one you deleted: only
+  a plain `wallhelper fetch` brings it back.
 - Everything fetched is kept. Deleting is the only removal, and it goes through
   the desktop wastebasket. A deleted photograph keeps its `.credits` line and
   thumbnails while the Trash holds it, so restoring it brings its caption

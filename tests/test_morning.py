@@ -92,6 +92,58 @@ class Guard(Morning):
         self.assertEqual(morning.fetch_morning().kind, SAVED)
         self.assertEqual(self.download.call_count, 2)
 
+    def test_an_unasked_fetch_leaves_a_deleted_photograph_deleted(self):
+        # The strip fetches each time it opens, and the timer after it.
+        first = morning.fetch_morning(skip_removed=True)
+        first.photo.unlink()
+        self.wall.reset_mock()
+        again = morning.fetch_morning(skip_removed=True)
+        self.assertEqual((again.kind, again.photo), (TODAY, first.photo))
+        self.assertEqual(self.photos(), [])
+        self.wall.assert_not_called()
+        self.ask.assert_called_once()
+
+    def test_a_list_source_gives_no_other_in_a_deleted_ones_place(self):
+        self.reply = json.dumps([
+            {"image": f"https://example.com/{name}.jpg"}
+            for name in ("one", "two", "three")]).encode()
+        mine = {"url": "https://example.com", "list": ".",
+                "image": "{image}"}
+        with mock.patch.object(morning, "autofetch_sources",
+                               return_value=["mine"]), \
+                mock.patch.object(morning, "config",
+                                  return_value={"mine": mine}):
+            morning.fetch_morning(skip_removed=True).photo.unlink()
+            again = morning.fetch_morning(skip_removed=True)
+        self.assertEqual(again.kind, TODAY)
+        self.assertEqual(self.photos(), [])
+
+    def test_a_deleted_photograph_of_yesterdays_stays_deleted(self):
+        # Just after midnight Bing still serves the day before's, so the
+        # day in the name says nothing.
+        self.reply = bing(day(1))
+        morning.fetch_morning(skip_removed=True).photo.unlink()
+        again = morning.fetch_morning(skip_removed=True)
+        self.assertEqual(again.kind, HELD)
+        self.assertNotIn("already have", again.message)
+        self.assertEqual(self.photos(), [])
+
+    def test_either_record_is_enough_to_leave_it_deleted(self):
+        for lost in (CREDITS, LAST_FETCH):
+            with self.subTest(lost=lost.name):
+                self.reply = bing(day(1))
+                morning.fetch_morning().photo.unlink()
+                lost.unlink()
+                morning.fetch_morning(skip_removed=True)
+                self.assertEqual(self.photos(), [])
+
+    def test_a_new_photograph_comes_after_a_deleted_one(self):
+        self.reply = bing(day(1))
+        morning.fetch_morning(skip_removed=True).photo.unlink()
+        self.reply = bing(day())
+        self.assertEqual(morning.fetch_morning(skip_removed=True).kind,
+                         SAVED)
+
     def test_the_rollover_brings_the_new_day_after_the_old_one(self):
         # Bing still serving yesterday's at one in the morning, and today's
         # by nine: the first run's photograph is not "today's".
@@ -248,6 +300,15 @@ class Command(Morning):
                     return_value=Outcome(kind, "bing", "")):
                 self.run_fetch(wait=True)
         self.sleep.assert_not_called()
+
+    def test_only_a_plain_fetch_brings_a_deleted_photograph_back(self):
+        self.run_fetch(wait=True)
+        [photo] = images(DIR)
+        photo.unlink()
+        self.assertEqual(self.run_fetch(wait=True)[0], 0)
+        self.assertEqual(self.photos(), [])
+        self.assertEqual(self.run_fetch()[0], 0)
+        self.assertEqual(self.photos(), [photo.name])
 
     def test_without_the_timers_wait_a_failure_is_not_retried(self):
         self.ask.side_effect = urllib.error.URLError("no route")

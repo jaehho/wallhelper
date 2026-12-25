@@ -2,6 +2,7 @@
 wears, how the wall keeps up with a held arrow, and when opening the
 window goes and gets the morning's photograph (#24)."""
 
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -9,6 +10,7 @@ from unittest import mock
 from tests import guard
 from wallhelper import morning
 from wallhelper.gui import plate, strip, window
+from wallhelper.paths import DIR, LAST_FETCH
 
 
 def setUpModule():
@@ -197,6 +199,22 @@ class Opening(unittest.TestCase):
         kept = morning.Outcome(morning.TODAY, "bing", "", Path("/p/a.jpg"))
         thread, _later = self.check(self.stand_in(), kept=kept)
         thread.assert_not_called()
+
+    def test_a_morning_whose_photograph_was_deleted_asks_nobody(self):
+        self.addCleanup(LAST_FETCH.unlink)
+        deleted = DIR / time.strftime("%Y%m%d-bing-deleted.jpg")
+        morning.record(morning.Outcome(morning.SAVED, "bing", "", deleted))
+        with mock.patch.object(window, "_in_thread") as thread, \
+             mock.patch.object(window.GLib, "timeout_add"):
+            window.Window.check_morning(self.stand_in())
+        thread.assert_not_called()
+
+    def test_its_fetch_leaves_deleted_photographs_deleted(self):
+        thread, _later = self.check(self.stand_in())
+        with mock.patch.object(window, "fetch_morning") as fetch, \
+             mock.patch.object(window.GLib, "idle_add"):
+            thread.call_args.args[0]()
+        self.assertTrue(fetch.call_args.kwargs["skip_removed"])
 
     def test_a_morning_without_one_fetches_and_waits_to_say_so(self):
         win = self.stand_in()

@@ -304,7 +304,7 @@ class Window(Adw.ApplicationWindow):
         timer may have slept through it, or failed. Its place in the strip
         says how that goes, and only if it takes long enough to notice."""
         usable = autofetch_sources()
-        kept = None if again else todays(usable)
+        kept = None if again else todays(usable, skip_removed=True)
         if self.fetching or not morning_due(usable, kept):
             return
         self.fetching = True
@@ -312,7 +312,7 @@ class Window(Adw.ApplicationWindow):
 
         def work():
             try:
-                run = fetch_morning()
+                run = fetch_morning(skip_removed=True)
             except Exception as err:   # a thread that dies says nothing
                 run = Outcome(FAILED, "", describe(err))
             GLib.idle_add(self._fetched, run)

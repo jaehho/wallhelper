@@ -15,6 +15,7 @@ import random
 import re
 import time
 import urllib.parse
+from collections.abc import Collection
 from pathlib import Path
 from typing import NamedTuple
 
@@ -233,19 +234,20 @@ class AlreadyHeldError(FetchError):
     """The candidate is a photograph the collection already holds."""
 
 
-def adopt(name: str, spec: dict, cand: dict) -> Path:
+def adopt(name: str, spec: dict, cand: dict, *,
+          known: Collection[str] = ()) -> Path:
     """Download one candidate into the collection and remember who made it.
 
     Same filename rules as the daily fetch (see target). FetchError, saying
     why, when it was not kept; AlreadyHeldError when the answer is that it
-    already was.
+    already was. A name in `known` counts as held even with its file gone.
     """
     src = cand.get("image") or ""
     if not src:
         msg = "no image to fetch"
         raise FetchError(msg)
     out = target(name, cand)
-    if out.exists():
+    if out.exists() or out.name in known:
         msg = "already in the collection"
         raise AlreadyHeldError(msg)
     download(src, out)
@@ -268,14 +270,16 @@ class Fetched(NamedTuple):
     why: str             # with no path: the reason, in a line
 
 
-def fetch_source(name: str, spec: dict) -> Fetched:
+def fetch_source(name: str, spec: dict, *,
+                 known: Collection[str] = ()) -> Fetched:
     """Run one source described entirely by config: list, pick one, keep it.
 
     That covers every shipped one and, more to the point, the next one --
     adding a source is writing an object, not editing this file.
 
     A source whose photograph the collection already holds has answered:
-    it is a path that is not new. A source that could give nothing says
+    it is a path that is not new. So is one whose name is in `known`, and
+    then the path may have no file. A source that could give nothing says
     why, in the words of the first thing that went wrong.
     """
     listing = list_source(name, spec)
@@ -290,7 +294,7 @@ def fetch_source(name: str, spec: dict) -> Fetched:
     for step in range(len(cands)):
         cand = cands[(start + step) % len(cands)]
         try:
-            return Fetched(adopt(name, spec, cand), True, "")
+            return Fetched(adopt(name, spec, cand, known=known), True, "")
         except AlreadyHeldError:
             held = held or target(name, cand)
         except FetchError as err:
