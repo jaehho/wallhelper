@@ -2,6 +2,7 @@
 wears, how the wall keeps up with a held arrow, and when opening the
 window goes and gets the morning's photograph (#24)."""
 
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -9,7 +10,7 @@ from unittest import mock
 
 from tests import guard
 from wallhelper import morning
-from wallhelper.gui import plate, strip, window
+from wallhelper.gui import app, plate, strip, window
 from wallhelper.paths import DIR, LAST_FETCH
 
 
@@ -154,6 +155,33 @@ class Pusher(unittest.TestCase):
         self.assertEqual(self.pushed, ["a"])
         self.assertEqual(self.running, [])
 
+    def test_closing_waits_for_the_running_push_and_sends_the_last(self):
+        self.wall.push("a")
+        self.wall.push("b")
+        closing = threading.Thread(target=self.wall.finish_now, daemon=True)
+        closing.start()
+        closing.join(timeout=0.05)
+        self.assertEqual(self.pushed, [])
+        self.running.pop(0)()
+        closing.join(timeout=5)
+        self.assertEqual(self.pushed, ["a", "b"])
+
+    def test_closing_with_the_last_one_sent_sends_nothing(self):
+        self.wall.finish_now()
+        self.wall.push("a")
+        self.running.pop(0)()            # sent, and not yet landed
+        self.wall.finish_now()
+        callback, image = self.landing.pop(0)
+        callback(image)
+        self.wall.finish_now()
+        self.assertEqual(self.pushed, ["a"])
+
+    def test_the_command_ends_with_the_last_photograph_sent(self):
+        with mock.patch.object(app, "App") as made:
+            made.return_value.run.return_value = 0
+            self.assertEqual(app.cmd_gui(None), 0)
+        made.return_value.window.wall.finish_now.assert_called_once_with()
+
     def test_a_push_that_fails_still_lands(self):
         def broken(_image):
             msg = "hyprctl went away"
@@ -216,6 +244,13 @@ class Opening(unittest.TestCase):
             thread.call_args.args[0]()
         self.assertTrue(fetch.call_args.kwargs["skip_removed"])
 
+    def test_its_fetch_leaves_the_wall_to_the_window(self):
+        thread, _later = self.check(self.stand_in())
+        with mock.patch.object(window, "fetch_morning") as fetch, \
+             mock.patch.object(window.GLib, "idle_add"):
+            thread.call_args.args[0]()
+        self.assertFalse(fetch.call_args.kwargs["set_wall"])
+
     def test_a_morning_without_one_fetches_and_waits_to_say_so(self):
         win = self.stand_in()
         thread, later = self.check(win)
@@ -238,15 +273,38 @@ class Opening(unittest.TestCase):
     def test_a_failure_takes_the_first_place(self):
         win = self.stand_in()
         run = morning.Outcome(morning.FAILED, "bing", "bing \u2014 timed out")
-        window.Window._fetched(win, run)
+        window.Window._fetched(win, run, None)
         self.assertEqual(win.status.status, strip.FAILED)
         self.assertEqual(win.status.message, "bing \u2014 timed out")
         win.refresh.assert_called_once_with()
 
-    def test_a_new_photograph_is_selected_and_its_place_goes(self):
+    PHOTO = Path("/p/20261104-bing-a.jpg")
+    OPENED_ON, MOVED_TO = Path("/p/opened-on.jpg"), Path("/p/moved-to.jpg")
+
+    def land(self, *, current, on):
+        """The new photograph arrives with `current` on the wall and the
+        selection on the item `on`; the strip had opened on OPENED_ON."""
         win = self.stand_in()
-        photo = Path("/p/20261104-bing-a.jpg")
+        win.current = current
+        win.strip.selected.return_value = on
         window.Window._fetched(
-            win, morning.Outcome(morning.SAVED, "bing", "", photo))
+            win, morning.Outcome(morning.SAVED, "bing", "", self.PHOTO),
+            self.OPENED_ON)
         self.assertIsNone(win.status)
-        self.assertEqual(win.current, photo)
+        win.refresh.assert_called_once_with()
+        return win
+
+    def test_a_new_photograph_is_selected_and_its_place_goes(self):
+        win = self.land(current=self.OPENED_ON,
+                        on=strip.Item(self.OPENED_ON))
+        win.put_on_wall.assert_called_once_with(self.PHOTO)
+
+    def test_one_that_lands_while_you_choose_leaves_your_choice(self):
+        win = self.land(current=self.MOVED_TO, on=strip.Item(self.MOVED_TO))
+        win.put_on_wall.assert_not_called()
+        self.assertEqual(win.current, self.MOVED_TO)
+
+    def test_one_you_moved_back_to_wait_for_is_selected(self):
+        win = self.land(current=self.MOVED_TO,
+                        on=strip.Item(status=strip.ARRIVING))
+        win.put_on_wall.assert_called_once_with(self.PHOTO)

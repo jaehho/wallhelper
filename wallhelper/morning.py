@@ -20,7 +20,7 @@ from .library import credits, set_wallpaper
 from .paths import DIR, LAST_FETCH
 from .sources import fetch_source
 
-SAVED = "saved"      # a new photograph, now the wallpaper
+SAVED = "saved"      # a new photograph
 HELD = "held"        # the source's photograph is one the collection has,
                      # or had, when the fetch skips removed ones
 TODAY = "today"      # today's already came, so nobody was asked
@@ -118,9 +118,11 @@ def _names_that_came() -> set[str]:
     return {*credits(), *([last.photo.name] if last and last.photo else [])}
 
 
-def fetch_morning(*, skip_removed: bool = False) -> Outcome:
+def fetch_morning(*, skip_removed: bool = False,
+                  set_wall: bool = True) -> Outcome:
     """One photograph a day from the morning sources: ask each in turn
-    until one has a photograph, and set it as the wallpaper.
+    until one has a photograph, and set it as the wallpaper unless
+    `set_wall` is off.
 
     `skip_removed` is for the fetches nobody asked for, the strip's and
     the timer's: a photograph that came and was removed since counts as
@@ -143,7 +145,8 @@ def fetch_morning(*, skip_removed: bool = False) -> Outcome:
         if got.path is None:
             why[name] = got.why
         elif got.new:
-            set_wallpaper(got.path)
+            if set_wall:
+                set_wallpaper(got.path)
             return record(Outcome(SAVED, name, f"{name} -> {got.path.name}",
                                   got.path))
         else:

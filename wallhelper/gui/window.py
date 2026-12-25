@@ -84,6 +84,8 @@ class WallPusher:
         self.start = start        # runs the push off the main loop
         self.finish = finish      # brings its end back onto it
         self.wanted: Path | None = None
+        self.sending: Path | None = None    # the last push started
+        self.sent = threading.Event()       # and whether it has ended
         self.busy = False
 
     def push(self, image: Path) -> None:
@@ -91,14 +93,26 @@ class WallPusher:
         if not self.busy:
             self._go(image)
 
+    def finish_now(self) -> None:
+        """Block until hyprpaper has the last photograph wanted. For when
+        the main loop has stopped, so that no push will land on it."""
+        if not self.busy:
+            return
+        self.sent.wait()
+        if self.wanted is not None and self.wanted != self.sending:
+            self.push_now(self.wanted)
+
     def _go(self, image: Path) -> None:
         self.busy = True
+        self.sending = image
+        self.sent.clear()
         self.start(lambda: self._run(image))
 
     def _run(self, image: Path) -> None:
         try:
             self.push_now(image)
         finally:
+            self.sent.set()
             self.finish(self._landed, image)
 
     def _landed(self, image: Path) -> bool:
@@ -302,20 +316,24 @@ class Window(Adw.ApplicationWindow):
     def check_morning(self, *, again: bool = False):
         """Go and get this morning's photograph if no run kept one: the
         timer may have slept through it, or failed. Its place in the strip
-        says how that goes, and only if it takes long enough to notice."""
+        says how that goes, and only if it takes long enough to notice.
+
+        The fetch leaves the wall alone, because you may be choosing a
+        photograph by the time it is done: _fetched decides."""
         usable = autofetch_sources()
         kept = None if again else todays(usable, skip_removed=True)
         if self.fetching or not morning_due(usable, kept):
             return
         self.fetching = True
+        chosen = self.current
         GLib.timeout_add(0 if again else ARRIVING_AFTER_MS, self._arriving)
 
         def work():
             try:
-                run = fetch_morning(skip_removed=True)
+                run = fetch_morning(skip_removed=True, set_wall=False)
             except Exception as err:   # a thread that dies says nothing
                 run = Outcome(FAILED, "", describe(err))
-            GLib.idle_add(self._fetched, run)
+            GLib.idle_add(self._fetched, run, chosen)
 
         _in_thread(work)
 
@@ -325,13 +343,17 @@ class Window(Adw.ApplicationWindow):
             self.refresh()
         return False
 
-    def _fetched(self, run: Outcome):
+    def _fetched(self, run: Outcome, chosen: Path | None):
+        """`chosen` is what was selected when the fetch began. If that has
+        changed, the new photograph only takes its place in the strip."""
         self.fetching = False
+        place = self.strip.selected()
+        waiting = self.current == chosen or (
+            place is not None and place.status == ARRIVING)
         self.status = (Item(status=FAILED, message=run.message)
                        if run.kind == FAILED else None)
-        if run.kind == SAVED and run.photo is not None:
-            # fetch_morning has already put it on the wall.
-            self.current = run.photo
+        if run.kind == SAVED and run.photo is not None and waiting:
+            self.put_on_wall(run.photo)
         self.refresh()
         return False
 

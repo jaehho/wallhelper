@@ -162,6 +162,17 @@ class Guard(Morning):
         self.assertIsNotNone(morning.todays(["apod"]))
 
 
+class Wall(Morning):
+    def test_a_new_photograph_becomes_the_wallpaper(self):
+        run = morning.fetch_morning()
+        self.wall.assert_called_once_with(run.photo)
+
+    def test_the_window_can_keep_the_wall_to_itself(self):
+        run = morning.fetch_morning(set_wall=False)
+        self.assertEqual(run.kind, SAVED)
+        self.wall.assert_not_called()
+
+
 class Rollover(Morning):
     def test_a_photograph_the_source_serves_again_is_not_a_failure(self):
         # The file is named for Bing's startdate, not for the local day, so
