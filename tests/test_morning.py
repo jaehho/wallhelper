@@ -20,8 +20,16 @@ from tests.test_library import png
 from tests.test_sources import save
 from wallhelper import cli, morning, sources
 from wallhelper.library import images
-from wallhelper.morning import FAILED, HELD, SAVED, TODAY, UNSET, Outcome
-from wallhelper.paths import CREDITS, DIR, LAST_FETCH
+from wallhelper.morning import (
+    FAILED,
+    HELD,
+    OFF,
+    SAVED,
+    TODAY,
+    UNSET,
+    Outcome,
+)
+from wallhelper.paths import CONFIG, CREDITS, DIR, LAST_FETCH
 
 
 def setUpModule():
@@ -233,6 +241,15 @@ class Record(Morning):
         self.assertEqual(morning.last_run().kind, UNSET)
         self.ask.assert_not_called()
 
+    def test_a_morning_switched_off_is_recorded(self):
+        with mock.patch.object(morning, "config",
+                               return_value={"autofetch": []}), \
+                mock.patch.object(morning, "autofetch_sources",
+                                  return_value=[]):
+            run = morning.fetch_morning()
+        self.assertEqual((run.kind, run.ok), (OFF, True))
+        self.assertEqual(morning.last_run().kind, OFF)
+
     def test_a_state_directory_that_cannot_be_written_fails_nothing(self):
         # Its parent is a file, so neither reading nor writing can work.
         blocker = DIR / "blocked.txt"
@@ -270,6 +287,22 @@ class Command(Morning):
         self.notify = mock.patch.object(cli, "notify").start()
         self.sleep = mock.patch.object(cli.time, "sleep").start()
 
+    def with_autofetch(self, names):
+        CONFIG.write_text(json.dumps({"autofetch": names}))
+        self.addCleanup(CONFIG.unlink)
+
+    def test_an_empty_list_turns_the_morning_off_quietly(self):
+        self.with_autofetch([])
+        self.assertEqual(self.run_fetch(wait=True), (0, ""))
+        self.notify.assert_not_called()
+        self.ask.assert_not_called()
+
+    def test_a_list_that_names_no_source_is_an_alert(self):
+        self.with_autofetch(["bnig"])
+        self.assertEqual(self.run_fetch(wait=True)[0], 1)
+        self.notify.assert_called_once()
+        self.assertTrue(self.notify.call_args.kwargs["urgent"])
+
     def test_a_photograph_already_held_exits_clean(self):
         self.reply = bing(day(1))
         self.assertEqual(self.run_fetch()[0], 0)
@@ -305,7 +338,7 @@ class Command(Morning):
         self.assertIn("retrying in 30s", said)
 
     def test_the_timer_does_not_wait_for_what_waiting_cannot_change(self):
-        for kind in (HELD, TODAY, UNSET):
+        for kind in (HELD, TODAY, OFF, UNSET):
             with self.subTest(kind=kind), mock.patch.object(
                     cli, "fetch_morning",
                     return_value=Outcome(kind, "bing", "")):

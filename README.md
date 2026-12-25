@@ -2,7 +2,7 @@
 
 Bing in the morning, and the ones you saved.
 
-Every morning it fetches Bing's picture of the day, sets it as the wallpaper, and keeps it. Open it and your desktop is the preview: a strip of everything kept sits along the bottom edge of an empty workspace, and moving along it puts each photograph on the wall. Close it and the one on the wall stays. Photographs you delete go to Trash. There are no settings and nothing to tidy up later.
+Every morning it fetches Bing's picture of the day, sets it as the wallpaper, and keeps it: on a timer you add (below), or else the first time you open it that day. Open it and your desktop is the preview: a strip of everything kept sits along the bottom edge of an empty workspace, and moving along it puts each photograph on the wall. Close it and the one on the wall stays. Photographs you delete go to Trash. There are no settings and nothing to tidy up later.
 
 Built for Hyprland and hyprpaper. The window is GTK4 and libadwaita.
 
@@ -21,8 +21,36 @@ make install
 
 That puts a `wallhelper` launcher and a desktop entry under `~/.local`: no
 sudo, nothing in `/usr`, no package. The launcher runs the checkout on the
-system Python, so `git pull` is the update. On the author's machine the
-fetch timer (in the dotfiles repo) calls this launcher.
+system Python, so `git pull` is the update.
+
+Neither way installs a timer. Without one, the day's photograph comes when you open the strip. To have it there in the morning, add these two files (the author's own are in the dotfiles repo):
+
+```ini
+# ~/.config/systemd/user/wallhelper-fetch.service
+[Unit]
+Description=Fetch the day's photograph
+
+[Service]
+Type=oneshot
+# From a checkout: %h/.local/bin/wallhelper
+ExecStart=/usr/bin/wallhelper fetch --wait
+```
+
+```ini
+# ~/.config/systemd/user/wallhelper-fetch.timer
+[Unit]
+Description=Fetch the day's photograph every morning
+
+[Timer]
+# Bing's day turns over at about 07:00 UTC. Pick an hour after that.
+OnCalendar=*-*-* 08:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+and switch it on with `systemctl --user enable --now wallhelper-fetch.timer`.
 
 The window needs `python-gobject`, `gtk4` and `libadwaita` from the
 distribution; the other commands need only Python 3.11. `make uninstall`
@@ -92,7 +120,7 @@ One name list decides what the morning fetches:
 "autofetch": ["bing"]
 ```
 
-Only `bing` is shipped. A source of your own goes in `config.json` with its name in `autofetch`, and the morning tries the list in order until one gives a photograph. To stop the morning fetch, `systemctl --user disable --now wallhelper-fetch.timer`, or set `autofetch` to `[]`.
+Only `bing` is shipped. A source of your own goes in `config.json` with its name in `autofetch`, and the morning tries the list in order until one gives a photograph. To stop the morning fetch, set `autofetch` to `[]`: that stops both the timer's fetch and the strip's own. Disabling the timer alone leaves the strip fetching the day's photograph when it opens.
 
 A source needing an API key carries a placeholder in its URL or headers, named by `key`'s `into`. Until you replace it with your key, the source is not asked, so a placeholder is never sent to the API.
 

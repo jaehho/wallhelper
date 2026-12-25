@@ -53,7 +53,7 @@ def cmd_fetch(args) -> int:
     # `make status`; silence here is how the tool this replaced stayed
     # broken from April to September. A toast on every flaky-wifi failure
     # would train you to ignore it, so only an empty pool escalates, and a
-    # morning with no source to ask.
+    # list of sources that names none to ask.
     print(f"wallhelper: {run.message}", file=sys.stderr)
     if run.kind == UNSET:
         notify("Wallhelper", run.message, urgent=True)

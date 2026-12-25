@@ -25,8 +25,9 @@ HELD = "held"        # the source's photograph is one the collection has,
                      # or had, when the fetch skips removed ones
 TODAY = "today"      # today's already came, so nobody was asked
 FAILED = "failed"    # no source gave a photograph
-UNSET = "unset"      # no morning source is switched on
-KINDS = (SAVED, HELD, TODAY, FAILED, UNSET)
+OFF = "off"          # the list of morning sources is empty: you want none
+UNSET = "unset"      # the list names no source that could be asked
+KINDS = (SAVED, HELD, TODAY, FAILED, OFF, UNSET)
 
 
 class Outcome(NamedTuple):
@@ -131,7 +132,8 @@ def fetch_morning(*, skip_removed: bool = False,
 
     usable = autofetch_sources()
     if not usable:
-        return record(Outcome(UNSET, "", "no morning source is switched on"))
+        kind = OFF if config()["autofetch"] == [] else UNSET
+        return record(Outcome(kind, "", "no morning source is switched on"))
 
     # Without this, a second run finds Bing already has today's and asks
     # again for nothing. The source would say so, too: that is HELD.
