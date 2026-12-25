@@ -17,7 +17,7 @@ from unittest import mock
 from tests import guard
 from tests.test_library import png
 from wallhelper import cli, library
-from wallhelper.paths import CURRENT, DIR
+from wallhelper.paths import CONFIG, CURRENT, DIR
 
 
 def setUpModule():
@@ -108,6 +108,19 @@ class Outside(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertTrue(outside.is_file())
         wastebasket.assert_not_called()
+
+
+class Main(unittest.TestCase):
+    def test_a_config_that_cannot_be_read_is_said_once(self):
+        CONFIG.write_text('{"autofetch": ["mine"],}')
+        self.addCleanup(CONFIG.unlink)
+        err = io.StringIO()
+        with mock.patch.object(cli.sys, "argv", ["wallhelper", "info"]), \
+                mock.patch.object(cli, "cmd_info", return_value=0), \
+                contextlib.redirect_stderr(err):
+            self.assertEqual(cli.main(), 0)
+        self.assertEqual(err.getvalue().count("\n"), 1)
+        self.assertIn(str(CONFIG), err.getvalue())
 
 
 class Info(unittest.TestCase):

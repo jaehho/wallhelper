@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from .config import migrate
+from .config import config_problem, migrate
 from .desktop import notify
 from .library import (
     TRASHED,
@@ -168,6 +168,8 @@ def main() -> int:
         else:
             args.func = cmd_info
             args.notify = False
+    if problem := config_problem():
+        print(f"wallhelper: {problem}", file=sys.stderr)
     migrate()
     migrate_collection()
     return args.func(args)

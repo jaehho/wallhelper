@@ -102,7 +102,7 @@ an array, and a string with no braces is used as-is.
 | `title` | shown large on the label |
 | `credit` | photographer; `place (© name)` splits across both label lines |
 | `link` | what the source button opens |
-| `id` | used in the filename; `\|name\|stem` trims a path or an extension |
+| `id` | used in the filename, and without a `date` how a photograph you already have is recognised on a later day; `\|name\|stem` trims a path or an extension |
 | `date` | the photograph's own date, if it has one |
 | `require` | `{"media_type": "image"}` skips entries that don't match |
 | `replace` | `["pattern", "with"]` — a regex over the image URL |
@@ -125,7 +125,8 @@ Only `bing` is shipped. A source of your own goes in `config.json` with its name
 A source needing an API key carries a placeholder in its URL or headers, named by `key`'s `into`. Until you replace it with your key, the source is not asked, so a placeholder is never sent to the API.
 
 Your changes live in `~/.config/wallhelper/config.json`, and only your changes —
-the shipped sources stay shipped, so they keep improving.
+the shipped sources stay shipped, so they keep improving. If the file cannot be
+read, wallhelper runs on the shipped settings and every command says why on stderr.
 
 ## How it fits together
 

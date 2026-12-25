@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from .config import needs_setup
-from .library import measure, remember, slugify
+from .library import images, measure, name_day, remember, slugify
 from .net import (
     FAILURES,
     FetchError,
@@ -170,11 +170,14 @@ def list_source(_name: str, spec: dict, timeout: int = 30) -> Listing:
         # Try each in turn rather than taking the first non-empty one: a title
         # written in Japanese is not empty but slugifies to nothing, and two
         # of those in a day would land on the same filename.
-        ident = ""
-        for candidate in (fill(spec.get("id"), entry), title,
-                          Path(urllib.parse.urlparse(src).path).stem):
-            ident = slugify(candidate)
+        ident, from_reply = "", False
+        for template, text in (
+                (spec.get("id"), fill(spec.get("id"), entry)),
+                (spec.get("title"), title),
+                (spec["image"], Path(urllib.parse.urlparse(src).path).stem)):
+            ident = slugify(text)
             if ident:
+                from_reply = bool(TOKEN.search(str(template)))
                 break
         out.append({
             "image": src,
@@ -183,6 +186,9 @@ def list_source(_name: str, spec: dict, timeout: int = 30) -> Listing:
             "link": fill(spec.get("link"), entry),
             "date": fill(spec.get("date"), entry),
             "ident": ident,
+            # An id written out in the config ("title": "From the feed", or
+            # an image that is always today.jpg) is every photograph's.
+            "ident_from_reply": from_reply,
         })
     return Listing(out, "" if out else "nothing to offer today")
 
@@ -216,22 +222,51 @@ def refusal(spec: dict, size: tuple[int, int] | None) -> str:
     return ""
 
 
+def _own_day(cand: dict) -> str:
+    """The candidate's own date as YYYYMMDD, or "" when it gives none."""
+    day = re.sub(r"\D", "", str(cand.get("date") or ""))
+    return day if len(day) == _YYYYMMDD_LEN else ""
+
+
 def target(name: str, cand: dict) -> Path:
     """Where adopt keeps a candidate: {day}-{name}-{ident}{suffix} in the
-    collection, with the day read back out of the candidate's own date.
-    The same candidate is always the same file, which is how a fetch
-    knows it already has one."""
+    collection. The day is the candidate's own date, or today when it has
+    none, so an undated one is another file tomorrow (see held_as)."""
     src = cand.get("image") or ""
     ident = cand.get("ident") or time.strftime("%H%M%S")
-    day = re.sub(r"\D", "", str(cand.get("date") or ""))
-    if len(day) != _YYYYMMDD_LEN:
-        day = time.strftime("%Y%m%d")
+    day = _own_day(cand) or time.strftime("%Y%m%d")
     suffix = Path(urllib.parse.urlparse(src).path).suffix or ".jpg"
     return DIR / f"{day}-{name}-{ident}{suffix}"
 
 
+def held_as(name: str, cand: dict,
+            known: Collection[str] = ()) -> Path | None:
+    """The photograph in the collection that this candidate is, if any.
+
+    A dated candidate is the file target names. An undated one is held
+    under the day it was saved, so the same source and id on any day is
+    the same photograph. Dates are not ignored where there are any: Bing
+    may use a title twice. A name in `known` counts though its file is
+    gone.
+    """
+    out = target(name, cand)
+    if out.exists() or out.name in known:
+        return out
+    if _own_day(cand) or not cand.get("ident_from_reply"):
+        return None
+    after_day = out.name[_YYYYMMDD_LEN:]
+    for other in (*(path.name for path in images(DIR)), *known):
+        if name_day(other) and other[_YYYYMMDD_LEN:] == after_day:
+            return DIR / other
+    return None
+
+
 class AlreadyHeldError(FetchError):
     """The candidate is a photograph the collection already holds."""
+
+    def __init__(self, path: Path):
+        super().__init__("already in the collection")
+        self.path = path
 
 
 def adopt(name: str, spec: dict, cand: dict, *,
@@ -246,10 +281,9 @@ def adopt(name: str, spec: dict, cand: dict, *,
     if not src:
         msg = "no image to fetch"
         raise FetchError(msg)
+    if (held := held_as(name, cand, known)) is not None:
+        raise AlreadyHeldError(held)
     out = target(name, cand)
-    if out.exists() or out.name in known:
-        msg = "already in the collection"
-        raise AlreadyHeldError(msg)
     download(src, out)
 
     complaint = refusal(spec, measure(out))
@@ -295,8 +329,8 @@ def fetch_source(name: str, spec: dict, *,
         cand = cands[(start + step) % len(cands)]
         try:
             return Fetched(adopt(name, spec, cand, known=known), True, "")
-        except AlreadyHeldError:
-            held = held or target(name, cand)
+        except AlreadyHeldError as err:
+            held = held or err.path
         except FetchError as err:
             why = why or str(err)
     if held and not why:
