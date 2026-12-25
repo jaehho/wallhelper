@@ -8,6 +8,7 @@ in here knows about a window or a command line.
 from __future__ import annotations
 
 import contextlib
+import os
 import re
 import struct
 import subprocess
@@ -86,6 +87,7 @@ _JPEG_SOF_SKIP = (0xC4, 0xC8, 0xCC)
 _YYYYMMDD_LEN = 8
 _WEBP_HEAD_LEN = 12            # "RIFF", a size, "WEBP"
 _ORIG_PATH = "trash::orig-path="
+_GIO_ESCAPE = re.compile(rb"\\x([0-9a-f]{2})")
 _GIO_TIMEOUT_S = 15
 # What gui.thumbs writes: '<photo>-<w>x<h>.png'.
 _CACHE_NAME = re.compile(r"(?P<photo>.+)-\d+x\d+\.png")
@@ -383,6 +385,13 @@ def trash(path: Path) -> str:
     return UNLINKED
 
 
+def _unescape(text: str) -> str:
+    """The filename behind one gio printed: it writes every byte outside
+    printable ASCII, and the backslash itself, as \\xNN."""
+    return os.fsdecode(_GIO_ESCAPE.sub(
+        lambda match: bytes.fromhex(match[1].decode()), text.encode()))
+
+
 def parse_trash(listing: str) -> list[Trashed]:
     """The wastebasket's entries out of `gio list -u -a
     trash::orig-path,trash::deletion-date trash:///`, one per line:
@@ -398,7 +407,8 @@ def parse_trash(listing: str) -> list[Trashed]:
         attrs = rest.rpartition("\t")[2]
         orig, _, when = attrs.partition(" trash::deletion-date=")
         if uri and orig.startswith(_ORIG_PATH):
-            out.append(Trashed(uri, Path(orig.removeprefix(_ORIG_PATH)), when))
+            was = Path(_unescape(orig.removeprefix(_ORIG_PATH)))
+            out.append(Trashed(uri, was, when))
     return out
 
 

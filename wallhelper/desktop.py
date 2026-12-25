@@ -65,4 +65,6 @@ def push_wallpaper(image: Path) -> None:
     hyprpaper decodes the photograph before it answers, so this blocks for
     the best part of a tenth of a second. The window runs it off the main
     loop; the CLI just waits."""
-    hyprctl("hyprpaper", "wallpaper", f",{image}")
+    # hyprctl splits its argument at every comma that has no backslash.
+    path = str(image).replace(",", "\\,")
+    hyprctl("hyprpaper", "wallpaper", f",{path}")

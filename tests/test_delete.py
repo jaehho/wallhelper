@@ -206,6 +206,16 @@ class ParseTrash(unittest.TestCase):
                              "2026-10-18T01:19:06")],
         )
 
+    def test_reads_a_name_gio_escaped(self):
+        # As gio prints "Café \x41.jpg": the backslash is escaped
+        # too, so a name that looks like an escape is not one.
+        line = ("trash:///Caf%C3%A9%20%5Cx41.jpg\t2\t(regular)\t"
+                "trash::orig-path=/srv/phot\\xc3\\xb6s/"
+                "Caf\\xc3\\xa9 \\x5cx41.jpg "
+                "trash::deletion-date=2026-10-18T01:19:06")
+        [entry] = library.parse_trash(line + "\n")
+        self.assertEqual(entry.was, Path("/srv/photös/Café \\x41.jpg"))
+
     def test_skips_a_line_that_does_not_say(self):
         self.assertEqual(
             library.parse_trash("trash:///x\t2\t(regular)\t\n"), [])

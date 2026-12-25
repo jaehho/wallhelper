@@ -27,3 +27,8 @@ class Push(unittest.TestCase):
         # then prefers it to the wildcard when the monitor returns (#27).
         self.assertEqual(self.pushed("/photos/a.jpg"),
                          [("hyprpaper", "wallpaper", ",/photos/a.jpg")])
+
+    def test_a_comma_in_the_path_is_escaped(self):
+        self.assertEqual(
+            self.pushed("/photos/Porto, dusk.jpg"),
+            [("hyprpaper", "wallpaper", ",/photos/Porto\\, dusk.jpg")])
