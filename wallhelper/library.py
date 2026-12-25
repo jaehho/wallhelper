@@ -476,7 +476,11 @@ def names_in_trash(entries: list[Trashed], folder: Path = DIR) -> set[str]:
 
 
 def _is_gone(name: str, present: set[str], trashed: set[str]) -> bool:
-    return name not in present and name not in trashed
+    """In neither list, and still not in the folder: a photograph fetched
+    since the lists were made is in neither. Its file is saved before its
+    caption, so a caption already in the ledger has its file in place."""
+    return (name not in present and name not in trashed
+            and not (DIR / name).is_file())
 
 
 def _prune_ledger(present: set[str], trashed: set[str]) -> None:
@@ -523,7 +527,8 @@ def prune() -> None:
     cannot be read, and not when the folder looks empty, which is also how
     an unmounted drive looks. The folder is read before the Trash, so a
     photograph deleted in between still counts as present rather than as
-    missing from both lists.
+    missing from both lists. One that arrives in between is in neither,
+    so the folder is asked again before anything goes (_is_gone).
     """
     try:
         present = {entry.name for entry in DIR.iterdir()}

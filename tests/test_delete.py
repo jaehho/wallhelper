@@ -327,6 +327,24 @@ class Prune(Setup):
         self.assertTrue((THUMBS / f"{racing.name}-312x176.png").exists())
 
 
+    def test_a_photograph_fetched_while_pruning_keeps_its_caption(self):
+        # The strip prunes and fetches at once when it opens. One that is
+        # saved while the Trash is being listed is in neither list.
+        photograph("20260905-bing-a.png", title="A")
+
+        def listing_during_the_fetch():
+            photograph("20260906-bing-b.png", title="B")
+            thumbnail_for("20260906-bing-b.png")
+            return []
+
+        with mock.patch.object(library, "in_trash",
+                               side_effect=listing_during_the_fetch):
+            library.prune()
+        self.assertEqual(ledger_names(),
+                         ["20260905-bing-a.png", "20260906-bing-b.png"])
+        self.assertTrue((THUMBS / "20260906-bing-b.png-312x176.png").exists())
+
+
 class Deleting(Setup):
     def photos(self):
         return [photograph(f"2026091{n}-bing-{n}.png", title=f"T{n}")
