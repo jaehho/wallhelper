@@ -49,12 +49,15 @@ def record(run: Outcome) -> Outcome:
 
     Via a tempfile, like the config: a half-written note reads as no
     note. A state directory that cannot be written to is not a reason for
-    a fetch to fail.
+    a fetch to fail. A run with no photograph keeps the name the note had:
+    it may be the only record of one that has been removed since.
     """
+    before = last_run()
+    photo = run.photo or (before.photo if before else None)
     run = run._replace(when=time.strftime("%Y-%m-%dT%H:%M:%S"))
     note = {"when": run.when, "kind": run.kind, "source": run.source,
             "message": run.message,
-            "photo": run.photo.name if run.photo else ""}
+            "photo": photo.name if photo else ""}
     try:
         LAST_FETCH.parent.mkdir(parents=True, exist_ok=True)
         tmp = LAST_FETCH.with_name(LAST_FETCH.name + ".new")
@@ -113,8 +116,8 @@ def _names_that_came() -> set[str]:
     """Every photograph with a record of having been in the collection.
 
     Neither record is enough alone. The strip prunes the ledger line of a
-    photograph the Trash no longer holds, and a failed fetch leaves a note
-    with no photograph in it."""
+    photograph the Trash no longer holds, and the note names only the last
+    one that came."""
     last = last_run()
     return {*credits(), *([last.photo.name] if last and last.photo else [])}
 

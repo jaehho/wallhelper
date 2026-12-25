@@ -9,6 +9,7 @@ reaches the desktop's Trash or hyprpaper.
 import shutil
 import subprocess
 import tempfile
+import threading
 import unittest
 import urllib.parse
 from pathlib import Path
@@ -343,6 +344,25 @@ class Prune(Setup):
         self.assertEqual(ledger_names(),
                          ["20260905-bing-a.png", "20260906-bing-b.png"])
         self.assertTrue((THUMBS / "20260906-bing-b.png-312x176.png").exists())
+
+    def test_a_caption_added_while_the_ledger_is_rewritten_is_kept(self):
+        photograph("20260905-bing-a.png", title="A")
+        library.remember("20260101-bing-gone.png", "Gone", "", "")
+        fetch = threading.Thread(target=library.remember, args=(
+            "20260906-bing-b.png", "B", "", ""))
+
+        def fetched_meanwhile(name, _present, _trashed):
+            if fetch.ident is None:
+                fetch.start()
+                fetch.join(0.2)    # long enough to add it, were it let
+            return name == "20260101-bing-gone.png"
+
+        with mock.patch.object(library, "in_trash", return_value=[]), \
+                mock.patch.object(library, "_is_gone", fetched_meanwhile):
+            library.prune()
+        fetch.join()
+        self.assertEqual(ledger_names(),
+                         ["20260905-bing-a.png", "20260906-bing-b.png"])
 
 
 class Deleting(Setup):

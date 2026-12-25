@@ -12,6 +12,7 @@ import os
 import re
 import struct
 import subprocess
+import threading
 import time
 import unicodedata
 from pathlib import Path
@@ -97,6 +98,10 @@ _REMOTE_CACHE_NAME = re.compile(r"remote-[0-9a-f]{16}-\d+x\d+\.png")
 
 # --- credits --------------------------------------------------------------
 
+# The strip prunes the ledger while its fetch adds a line. Pruning writes the
+# whole file back, without a line added since it was read.
+_LEDGER_LOCK = threading.Lock()
+
 
 def credits() -> dict[str, tuple[str, str, str]]:
     out: dict[str, tuple[str, str, str]] = {}
@@ -112,10 +117,11 @@ def credits() -> dict[str, tuple[str, str, str]]:
 
 def remember(name: str, title: str, byline: str, url: str) -> None:
     """Idempotent: re-downloading a file must not add a second line for it."""
-    if name in credits():
-        return
-    with CREDITS.open("a") as fh:
-        fh.write(f"{name}\t{title}\t{byline}\t{url}\n")
+    with _LEDGER_LOCK:
+        if name in credits():
+            return
+        with CREDITS.open("a") as fh:
+            fh.write(f"{name}\t{title}\t{byline}\t{url}\n")
 
 
 # --- what's on screen -----------------------------------------------------
@@ -537,7 +543,8 @@ def prune() -> None:
         return
     if not present:
         return
-    _prune_ledger(present, trashed)
+    with _LEDGER_LOCK:
+        _prune_ledger(present, trashed)
     _prune_thumbnails(present, trashed)
 
 

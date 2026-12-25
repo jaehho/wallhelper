@@ -170,14 +170,12 @@ def list_source(_name: str, spec: dict, timeout: int = 30) -> Listing:
         # Try each in turn rather than taking the first non-empty one: a title
         # written in Japanese is not empty but slugifies to nothing, and two
         # of those in a day would land on the same filename.
-        ident, from_reply = "", False
-        for template, text in (
-                (spec.get("id"), fill(spec.get("id"), entry)),
-                (spec.get("title"), title),
-                (spec["image"], Path(urllib.parse.urlparse(src).path).stem)):
-            ident = slugify(text)
+        ident = ""
+        own_id = slugify(fill(spec.get("id"), entry))
+        for candidate in (own_id, title,
+                          Path(urllib.parse.urlparse(src).path).stem):
+            ident = slugify(candidate)
             if ident:
-                from_reply = bool(TOKEN.search(str(template)))
                 break
         out.append({
             "image": src,
@@ -186,9 +184,12 @@ def list_source(_name: str, spec: dict, timeout: int = 30) -> Listing:
             "link": fill(spec.get("link"), entry),
             "date": fill(spec.get("date"), entry),
             "ident": ident,
-            # An id written out in the config ("title": "From the feed", or
-            # an image that is always today.jpg) is every photograph's.
-            "ident_from_reply": from_reply,
+            # Only an id read out of the reply tells one photograph from
+            # another: a title can come twice, and slugify leaves most
+            # Japanese ones as a bare number.
+            "ident_is_own": bool(own_id) and any(
+                not token.startswith("date:")
+                for token in TOKEN.findall(str(spec.get("id")))),
         })
     return Listing(out, "" if out else "nothing to offer today")
 
@@ -245,14 +246,13 @@ def held_as(name: str, cand: dict,
 
     A dated candidate is the file target names. An undated one is held
     under the day it was saved, so the same source and id on any day is
-    the same photograph. Dates are not ignored where there are any: Bing
-    may use a title twice. A name in `known` counts though its file is
-    gone.
+    the same photograph, when the source's `id` gives it one. A name in
+    `known` counts though its file is gone.
     """
     out = target(name, cand)
     if out.exists() or out.name in known:
         return out
-    if _own_day(cand) or not cand.get("ident_from_reply"):
+    if _own_day(cand) or not cand.get("ident_is_own"):
         return None
     after_day = out.name[_YYYYMMDD_LEN:]
     for other in (*(path.name for path in images(DIR)), *known):

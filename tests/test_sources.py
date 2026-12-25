@@ -146,7 +146,8 @@ class Undated(Source):
     photographs are named for the day they were saved."""
 
     SPEC: ClassVar[dict] = {"url": "https://example.com/feed", "list": ".",
-                            "image": "{url}", "title": "{title}"}
+                            "image": "{url}", "title": "{title}",
+                            "id": "{url|stem}"}
     ENTRIES: ClassVar[list] = [
         {"url": f"https://example.com/{name}.jpg", "title": name}
         for name in ("one", "two", "three")]
@@ -195,11 +196,13 @@ class Undated(Source):
         self.assertEqual((got.path.name, got.new),
                          ("20261004-test-one.jpg", True))
 
-    def test_an_id_from_the_config_does_not_make_tomorrows_the_same(self):
-        # An address that serves another photograph each day, and a title
-        # written out in the config, name every photograph alike.
+    def test_only_an_id_from_the_reply_makes_tomorrows_the_same(self):
+        # A title, a fixed address, and an id written out in the config or
+        # read off the clock can name two photographs alike.
+        clock = {**self.SPEC, "id": "{date:today}"}
         for spec in ({"image": "https://example.com/today.jpg"},
-                     {**self.SPEC, "title": "today"}):
+                     {**self.SPEC, "title": "today", "id": ""},
+                     {**self.SPEC, "id": "today"}, clock):
             with self.subTest(spec=spec):
                 self.setUp()
                 save("", DIR / "20260101-test-today.jpg")

@@ -13,8 +13,8 @@ from .window import Window  # noqa: E402
 # application accelerators in the capture phase, before the focused
 # widget or the window's own key handler sees the key. window.close is
 # GTK's own; Ctrl+W and Ctrl+Q
-# come to the same thing here, since nothing runs after the window -- the
-# morning fetch is a timer.
+# come to the same thing here, since no work goes on without the window --
+# the morning fetch is a timer.
 ACCELS = (
     ("window.close", "<Control>w"),
     ("app.quit", "<Control>q"),

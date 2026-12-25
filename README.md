@@ -42,7 +42,8 @@ ExecStart=/usr/bin/wallhelper fetch --wait
 Description=Fetch the day's photograph every morning
 
 [Timer]
-# Bing's day turns over at about 07:00 UTC. Pick an hour after that.
+# Bing's day turns over at 07:00 UTC in summer and 08:00 in winter. Pick
+# an hour after that.
 OnCalendar=*-*-* 08:00
 Persistent=true
 
@@ -58,6 +59,20 @@ removes the launcher and the entry and leaves the photos, config and state
 alone.
 
 See `packaging/` for the recipe and the AUR workflow.
+
+### hyprpaper
+
+wallhelper changes the wallpaper on every display at once, which works only when `hyprpaper.conf` has this one `wallpaper` block, with `monitor` left empty and the path of your collection:
+
+```
+wallpaper {
+    monitor =
+    path = ~/Media/wallpapers/.current
+    fit_mode = cover
+}
+```
+
+A block that names a display, or has `monitor = *`, comes first for hyprpaper: the photograph on that display never changes, and nothing says why. After updating from a version before 25 December 2026, restart hyprpaper once, or log out and in: it still holds the settings that version made by name.
 
 ## Use
 
@@ -85,7 +100,8 @@ A source is data, not code:
   "image":  "{fullUrl}",
   "title":  "{title}",
   "credit": "{copyright}",
-  "link":   "{pageUrl}"
+  "link":   "{pageUrl}",
+  "id":     "{fullUrl|stem}"
 }
 ```
 
@@ -102,7 +118,7 @@ an array, and a string with no braces is used as-is.
 | `title` | shown large on the label |
 | `credit` | photographer; `place (© name)` splits across both label lines |
 | `link` | what the source button opens |
-| `id` | used in the filename, and without a `date` how a photograph you already have is recognised on a later day; `\|name\|stem` trims a path or an extension |
+| `id` | used in the filename, and without a `date` how a photograph you already have is recognised on a later day, so give one that no two photographs share; `\|name\|stem` trims a path or an extension |
 | `date` | the photograph's own date, if it has one |
 | `require` | `{"media_type": "image"}` skips entries that don't match |
 | `replace` | `["pattern", "with"]` — a regex over the image URL |

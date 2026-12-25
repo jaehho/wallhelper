@@ -145,6 +145,19 @@ class Guard(Morning):
                 morning.fetch_morning(skip_removed=True)
                 self.assertEqual(self.photos(), [])
 
+    def test_a_failed_run_in_between_leaves_it_deleted_too(self):
+        # No network at login, and the caption already pruned: the note is
+        # the only record left.
+        self.reply = bing(day(1))
+        morning.fetch_morning().photo.unlink()
+        CREDITS.unlink()
+        with mock.patch.object(sources, "fetch_url",
+                               side_effect=urllib.error.URLError("no DNS")):
+            self.assertEqual(morning.fetch_morning(skip_removed=True).kind,
+                             FAILED)
+        self.assertEqual(morning.fetch_morning(skip_removed=True).kind, HELD)
+        self.assertEqual(self.photos(), [])
+
     def test_a_new_photograph_comes_after_a_deleted_one(self):
         self.reply = bing(day(1))
         morning.fetch_morning(skip_removed=True).photo.unlink()
