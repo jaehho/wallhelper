@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from .config import migrate
+from .config import config_problem, migrate
 from .desktop import notify
 from .library import (
     TRASHED,
@@ -28,7 +28,9 @@ from .paths import DIR
 
 
 def cmd_fetch(args) -> int:
-    run = fetch_morning()
+    # The timer runs with --wait, and must not bring back a photograph you
+    # deleted. Typed without it, the command is how you get one back.
+    run = fetch_morning(skip_removed=args.wait)
 
     # A user timer cannot reliably order itself after the network is up:
     # network-online.target belongs to the system manager and nothing in the
@@ -41,7 +43,7 @@ def cmd_fetch(args) -> int:
         print(f"wallhelper: no source answered ({run.message}); "
               f"retrying in {delay}s", file=sys.stderr)
         time.sleep(delay)
-        run = fetch_morning()
+        run = fetch_morning(skip_removed=args.wait)
 
     if run.ok:
         print(f"wallhelper: {run.message}")
@@ -51,7 +53,7 @@ def cmd_fetch(args) -> int:
     # `make status`; silence here is how the tool this replaced stayed
     # broken from April to September. A toast on every flaky-wifi failure
     # would train you to ignore it, so only an empty pool escalates, and a
-    # morning with no source to ask.
+    # list of sources that names none to ask.
     print(f"wallhelper: {run.message}", file=sys.stderr)
     if run.kind == UNSET:
         notify("Wallhelper", run.message, urgent=True)
@@ -135,7 +137,8 @@ def main() -> int:
 
     p = sub.add_parser("fetch", help="pull the day's photo")
     p.add_argument("-w", "--wait", action="store_true",
-                   help="retry for a few minutes if no source answers")
+                   help="for the timer: retry for a few minutes if no "
+                        "source answers, and leave a deleted photo deleted")
     p.set_defaults(func=cmd_fetch)
 
     p = sub.add_parser("set", help="make a photo in the collection the "
@@ -165,6 +168,8 @@ def main() -> int:
         else:
             args.func = cmd_info
             args.notify = False
+    if problem := config_problem():
+        print(f"wallhelper: {problem}", file=sys.stderr)
     migrate()
     migrate_collection()
     return args.func(args)

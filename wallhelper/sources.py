@@ -15,11 +15,12 @@ import random
 import re
 import time
 import urllib.parse
+from collections.abc import Collection
 from pathlib import Path
 from typing import NamedTuple
 
 from .config import needs_setup
-from .library import measure, remember, slugify
+from .library import images, measure, name_day, remember, slugify
 from .net import (
     FAILURES,
     FetchError,
@@ -170,7 +171,8 @@ def list_source(_name: str, spec: dict, timeout: int = 30) -> Listing:
         # written in Japanese is not empty but slugifies to nothing, and two
         # of those in a day would land on the same filename.
         ident = ""
-        for candidate in (fill(spec.get("id"), entry), title,
+        own_id = slugify(fill(spec.get("id"), entry))
+        for candidate in (own_id, title,
                           Path(urllib.parse.urlparse(src).path).stem):
             ident = slugify(candidate)
             if ident:
@@ -182,6 +184,12 @@ def list_source(_name: str, spec: dict, timeout: int = 30) -> Listing:
             "link": fill(spec.get("link"), entry),
             "date": fill(spec.get("date"), entry),
             "ident": ident,
+            # Only an id read out of the reply tells one photograph from
+            # another: a title can come twice, and slugify leaves most
+            # Japanese ones as a bare number.
+            "ident_is_own": bool(own_id) and any(
+                not token.startswith("date:")
+                for token in TOKEN.findall(str(spec.get("id")))),
         })
     return Listing(out, "" if out else "nothing to offer today")
 
@@ -215,39 +223,67 @@ def refusal(spec: dict, size: tuple[int, int] | None) -> str:
     return ""
 
 
+def _own_day(cand: dict) -> str:
+    """The candidate's own date as YYYYMMDD, or "" when it gives none."""
+    day = re.sub(r"\D", "", str(cand.get("date") or ""))
+    return day if len(day) == _YYYYMMDD_LEN else ""
+
+
 def target(name: str, cand: dict) -> Path:
     """Where adopt keeps a candidate: {day}-{name}-{ident}{suffix} in the
-    collection, with the day read back out of the candidate's own date.
-    The same candidate is always the same file, which is how a fetch
-    knows it already has one."""
+    collection. The day is the candidate's own date, or today when it has
+    none, so an undated one is another file tomorrow (see held_as)."""
     src = cand.get("image") or ""
     ident = cand.get("ident") or time.strftime("%H%M%S")
-    day = re.sub(r"\D", "", str(cand.get("date") or ""))
-    if len(day) != _YYYYMMDD_LEN:
-        day = time.strftime("%Y%m%d")
+    day = _own_day(cand) or time.strftime("%Y%m%d")
     suffix = Path(urllib.parse.urlparse(src).path).suffix or ".jpg"
     return DIR / f"{day}-{name}-{ident}{suffix}"
+
+
+def held_as(name: str, cand: dict,
+            known: Collection[str] = ()) -> Path | None:
+    """The photograph in the collection that this candidate is, if any.
+
+    A dated candidate is the file target names. An undated one is held
+    under the day it was saved, so the same source and id on any day is
+    the same photograph, when the source's `id` gives it one. A name in
+    `known` counts though its file is gone.
+    """
+    out = target(name, cand)
+    if out.exists() or out.name in known:
+        return out
+    if _own_day(cand) or not cand.get("ident_is_own"):
+        return None
+    after_day = out.name[_YYYYMMDD_LEN:]
+    for other in (*(path.name for path in images(DIR)), *known):
+        if name_day(other) and other[_YYYYMMDD_LEN:] == after_day:
+            return DIR / other
+    return None
 
 
 class AlreadyHeldError(FetchError):
     """The candidate is a photograph the collection already holds."""
 
+    def __init__(self, path: Path):
+        super().__init__("already in the collection")
+        self.path = path
 
-def adopt(name: str, spec: dict, cand: dict) -> Path:
+
+def adopt(name: str, spec: dict, cand: dict, *,
+          known: Collection[str] = ()) -> Path:
     """Download one candidate into the collection and remember who made it.
 
     Same filename rules as the daily fetch (see target). FetchError, saying
     why, when it was not kept; AlreadyHeldError when the answer is that it
-    already was.
+    already was. A name in `known` counts as held even with its file gone.
     """
     src = cand.get("image") or ""
     if not src:
         msg = "no image to fetch"
         raise FetchError(msg)
+    if (held := held_as(name, cand, known)) is not None:
+        raise AlreadyHeldError(held)
     out = target(name, cand)
-    if out.exists():
-        msg = "already in the collection"
-        raise AlreadyHeldError(msg)
     download(src, out)
 
     complaint = refusal(spec, measure(out))
@@ -268,14 +304,16 @@ class Fetched(NamedTuple):
     why: str             # with no path: the reason, in a line
 
 
-def fetch_source(name: str, spec: dict) -> Fetched:
+def fetch_source(name: str, spec: dict, *,
+                 known: Collection[str] = ()) -> Fetched:
     """Run one source described entirely by config: list, pick one, keep it.
 
     That covers every shipped one and, more to the point, the next one --
     adding a source is writing an object, not editing this file.
 
     A source whose photograph the collection already holds has answered:
-    it is a path that is not new. A source that could give nothing says
+    it is a path that is not new. So is one whose name is in `known`, and
+    then the path may have no file. A source that could give nothing says
     why, in the words of the first thing that went wrong.
     """
     listing = list_source(name, spec)
@@ -290,9 +328,9 @@ def fetch_source(name: str, spec: dict) -> Fetched:
     for step in range(len(cands)):
         cand = cands[(start + step) % len(cands)]
         try:
-            return Fetched(adopt(name, spec, cand), True, "")
-        except AlreadyHeldError:
-            held = held or target(name, cand)
+            return Fetched(adopt(name, spec, cand, known=known), True, "")
+        except AlreadyHeldError as err:
+            held = held or err.path
         except FetchError as err:
             why = why or str(err)
     if held and not why:

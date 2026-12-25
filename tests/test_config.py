@@ -25,6 +25,18 @@ class Merge(unittest.TestCase):
         CONFIG.write_text("{not json")
         self.assertEqual(cfg.config()["autofetch"], cfg.DEFAULTS["autofetch"])
 
+    def test_a_file_that_is_ignored_says_why(self):
+        for text, reason in (("{not json", "line 1"), ("[]", "JSON object")):
+            with self.subTest(text=text):
+                CONFIG.write_text(text)
+                self.assertIn(reason, cfg.config_problem())
+                self.assertIn(str(CONFIG), cfg.config_problem())
+
+    def test_no_file_and_a_good_file_are_no_problem(self):
+        self.assertEqual(cfg.config_problem(), "")
+        CONFIG.write_text('{"autofetch": []}')
+        self.assertEqual(cfg.config_problem(), "")
+
     def test_a_delta_merges_over_one_source(self):
         CONFIG.write_text(json.dumps({"bing": {"link": "https://example.com"}}))
         bing = cfg.config()["bing"]

@@ -141,6 +141,74 @@ class Fetch(Source):
             taken.assert_not_called()
 
 
+class Undated(Source):
+    """A source whose reply gives no date, like the README's peapix: its
+    photographs are named for the day they were saved."""
+
+    SPEC: ClassVar[dict] = {"url": "https://example.com/feed", "list": ".",
+                            "image": "{url}", "title": "{title}",
+                            "id": "{url|stem}"}
+    ENTRIES: ClassVar[list] = [
+        {"url": f"https://example.com/{name}.jpg", "title": name}
+        for name in ("one", "two", "three")]
+
+    def names(self):
+        return sorted(path.name for path in DIR.glob("*.jpg"))
+
+    def run_source(self, spec, reply, **options):
+        with mock.patch.object(sources, "fetch_url",
+                               return_value=json.dumps(reply).encode()), \
+             mock.patch.object(sources, "download", side_effect=save):
+            return sources.fetch_source("test", spec, **options)
+
+    def test_one_held_from_an_earlier_day_is_passed_over(self):
+        for name in ("one", "three"):
+            save("", DIR / f"20260101-test-{name}.jpg")
+        got = self.run_source(self.SPEC, self.ENTRIES)
+        self.assertTrue(got.new)
+        self.assertEqual(got.path.name,
+                         time.strftime("%Y%m%d-test-two.jpg"))
+
+    def test_when_all_are_held_it_says_so_with_the_file_it_has(self):
+        for name in ("one", "two", "three"):
+            save("", DIR / f"20260101-test-{name}.jpg")
+        before = self.names()
+        got = self.run_source(self.SPEC, self.ENTRIES)
+        self.assertFalse(got.new)
+        self.assertIn(got.path.name, before)
+        self.assertEqual(self.names(), before)
+
+    def test_a_removed_one_counts_only_when_it_is_known(self):
+        known = {"20260101-test-one.jpg"}
+        got = self.run_source(self.SPEC, self.ENTRIES[:1], known=known)
+        self.assertEqual(got, (DIR / "20260101-test-one.jpg", False, ""))
+        self.assertTrue(self.run_source(self.SPEC, self.ENTRIES[:1]).new)
+
+    def test_another_sources_photograph_of_that_name_is_another(self):
+        save("", DIR / "20260101-other-one.jpg")
+        self.assertTrue(self.run_source(self.SPEC, self.ENTRIES[:1]).new)
+
+    def test_a_dated_photograph_with_a_title_used_before_is_new(self):
+        save("", DIR / "20260101-test-one.jpg")
+        spec = {**self.SPEC, "date": "{day}"}
+        got = self.run_source(spec, [{**self.ENTRIES[0],
+                                      "day": "20261004"}])
+        self.assertEqual((got.path.name, got.new),
+                         ("20261004-test-one.jpg", True))
+
+    def test_only_an_id_from_the_reply_makes_tomorrows_the_same(self):
+        # A title, a fixed address, and an id written out in the config or
+        # read off the clock can name two photographs alike.
+        clock = {**self.SPEC, "id": "{date:today}"}
+        for spec in ({"image": "https://example.com/today.jpg"},
+                     {**self.SPEC, "title": "today", "id": ""},
+                     {**self.SPEC, "id": "today"}, clock):
+            with self.subTest(spec=spec):
+                self.setUp()
+                save("", DIR / "20260101-test-today.jpg")
+                self.assertTrue(self.run_source(spec, self.ENTRIES).new)
+
+
 class ListSource(Source):
     def listing(self, spec, reply=None, error=None):
         document = reply if isinstance(reply, bytes) \

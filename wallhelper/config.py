@@ -78,6 +78,24 @@ def config() -> dict:
     return out
 
 
+def config_problem() -> str:
+    """Why CONFIG is being ignored, in a line, or "" when it is not.
+
+    config() falls back to the defaults without a word, and nothing else
+    would say that your sources are not in use."""
+    try:
+        stored = json.loads(CONFIG.read_text())
+    except FileNotFoundError:
+        return ""
+    except (OSError, ValueError) as err:
+        reason = getattr(err, "strerror", None) or str(err)
+    else:
+        if isinstance(stored, dict):
+            return ""
+        reason = "not a JSON object"
+    return f"{CONFIG} is ignored: {reason}"
+
+
 def ordered(cfg: dict) -> dict:
     """Reading order, not alphabetical order: the name list first, then
     each source's own settings in the order they are used, then the rest of

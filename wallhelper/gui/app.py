@@ -13,8 +13,8 @@ from .window import Window  # noqa: E402
 # application accelerators in the capture phase, before the focused
 # widget or the window's own key handler sees the key. window.close is
 # GTK's own; Ctrl+W and Ctrl+Q
-# come to the same thing here, since nothing runs after the window -- the
-# morning fetch is a timer.
+# come to the same thing here, since no work goes on without the window --
+# the morning fetch is a timer.
 ACCELS = (
     ("window.close", "<Control>w"),
     ("app.quit", "<Control>q"),
@@ -25,6 +25,7 @@ ACCELS = (
 class App(Adw.Application):
     def __init__(self):
         super().__init__(application_id="dev.jaeho.Wallhelper")
+        self.window: Window | None = None
         leave = Gio.SimpleAction(name="quit")
         leave.connect("activate", lambda *_a: self.quit())
         self.add_action(leave)
@@ -32,7 +33,8 @@ class App(Adw.Application):
             self.set_accels_for_action(action, [accel])
 
     def do_activate(self):
-        (self.props.active_window or Window(self)).present()
+        self.window = self.props.active_window or Window(self)
+        self.window.present()
 
 
 def cmd_gui(_args) -> int:
@@ -44,4 +46,10 @@ def cmd_gui(_args) -> int:
     so there is one implementation of every behaviour and the CLI and the
     window cannot drift apart.
     """
-    return App().run(None)
+    app = App()
+    status = app.run(None)
+    if app.window is not None:
+        # The window is gone from the screen by now, so nobody waits on
+        # this: a move just before closing may not have reached hyprpaper.
+        app.window.wall.finish_now()
+    return status

@@ -22,8 +22,10 @@ ENTRY = "dev.jaeho.Wallhelper.desktop"
 PYTHON = Path("/usr/bin/python")
 # What `make install` writes, relative to the scratch directory.
 INSTALLED = {"prefix/bin/wallhelper", f"share/applications/{ENTRY}"}
-# update-desktop-database keeps this beside every entry, not just ours.
-SHARED = "share/applications/mimeinfo.cache"
+# update-desktop-database keeps these beside every entry, not just ours; the
+# second since desktop-file-utils 0.29.
+SHARED = {"share/applications/mimeinfo.cache",
+          "share/applications/intent.cache"}
 
 
 def without_paths(text, *paths):
@@ -99,7 +101,7 @@ class Install(unittest.TestCase):
         found = {}
         for path in self.scratch.rglob("*"):
             rel = path.relative_to(self.scratch).as_posix()
-            if rel == SHARED or (path.is_dir() and not path.is_symlink()):
+            if rel in SHARED or (path.is_dir() and not path.is_symlink()):
                 continue
             content = path.readlink() if path.is_symlink() else \
                 path.read_bytes()

@@ -20,8 +20,16 @@ from tests.test_library import png
 from tests.test_sources import save
 from wallhelper import cli, morning, sources
 from wallhelper.library import images
-from wallhelper.morning import FAILED, HELD, SAVED, TODAY, UNSET, Outcome
-from wallhelper.paths import CREDITS, DIR, LAST_FETCH
+from wallhelper.morning import (
+    FAILED,
+    HELD,
+    OFF,
+    SAVED,
+    TODAY,
+    UNSET,
+    Outcome,
+)
+from wallhelper.paths import CONFIG, CREDITS, DIR, LAST_FETCH
 
 
 def setUpModule():
@@ -92,6 +100,71 @@ class Guard(Morning):
         self.assertEqual(morning.fetch_morning().kind, SAVED)
         self.assertEqual(self.download.call_count, 2)
 
+    def test_an_unasked_fetch_leaves_a_deleted_photograph_deleted(self):
+        # The strip fetches each time it opens, and the timer after it.
+        first = morning.fetch_morning(skip_removed=True)
+        first.photo.unlink()
+        self.wall.reset_mock()
+        again = morning.fetch_morning(skip_removed=True)
+        self.assertEqual((again.kind, again.photo), (TODAY, first.photo))
+        self.assertEqual(self.photos(), [])
+        self.wall.assert_not_called()
+        self.ask.assert_called_once()
+
+    def test_a_list_source_gives_no_other_in_a_deleted_ones_place(self):
+        self.reply = json.dumps([
+            {"image": f"https://example.com/{name}.jpg"}
+            for name in ("one", "two", "three")]).encode()
+        mine = {"url": "https://example.com", "list": ".",
+                "image": "{image}"}
+        with mock.patch.object(morning, "autofetch_sources",
+                               return_value=["mine"]), \
+                mock.patch.object(morning, "config",
+                                  return_value={"mine": mine}):
+            morning.fetch_morning(skip_removed=True).photo.unlink()
+            again = morning.fetch_morning(skip_removed=True)
+        self.assertEqual(again.kind, TODAY)
+        self.assertEqual(self.photos(), [])
+
+    def test_a_deleted_photograph_of_yesterdays_stays_deleted(self):
+        # Just after midnight Bing still serves the day before's, so the
+        # day in the name says nothing.
+        self.reply = bing(day(1))
+        morning.fetch_morning(skip_removed=True).photo.unlink()
+        again = morning.fetch_morning(skip_removed=True)
+        self.assertEqual(again.kind, HELD)
+        self.assertNotIn("already have", again.message)
+        self.assertEqual(self.photos(), [])
+
+    def test_either_record_is_enough_to_leave_it_deleted(self):
+        for lost in (CREDITS, LAST_FETCH):
+            with self.subTest(lost=lost.name):
+                self.reply = bing(day(1))
+                morning.fetch_morning().photo.unlink()
+                lost.unlink()
+                morning.fetch_morning(skip_removed=True)
+                self.assertEqual(self.photos(), [])
+
+    def test_a_failed_run_in_between_leaves_it_deleted_too(self):
+        # No network at login, and the caption already pruned: the note is
+        # the only record left.
+        self.reply = bing(day(1))
+        morning.fetch_morning().photo.unlink()
+        CREDITS.unlink()
+        with mock.patch.object(sources, "fetch_url",
+                               side_effect=urllib.error.URLError("no DNS")):
+            self.assertEqual(morning.fetch_morning(skip_removed=True).kind,
+                             FAILED)
+        self.assertEqual(morning.fetch_morning(skip_removed=True).kind, HELD)
+        self.assertEqual(self.photos(), [])
+
+    def test_a_new_photograph_comes_after_a_deleted_one(self):
+        self.reply = bing(day(1))
+        morning.fetch_morning(skip_removed=True).photo.unlink()
+        self.reply = bing(day())
+        self.assertEqual(morning.fetch_morning(skip_removed=True).kind,
+                         SAVED)
+
     def test_the_rollover_brings_the_new_day_after_the_old_one(self):
         # Bing still serving yesterday's at one in the morning, and today's
         # by nine: the first run's photograph is not "today's".
@@ -108,6 +181,17 @@ class Guard(Morning):
         morning.record(Outcome(SAVED, "apod", "apod", photo))
         self.assertIsNone(morning.todays(["bing"]))
         self.assertIsNotNone(morning.todays(["apod"]))
+
+
+class Wall(Morning):
+    def test_a_new_photograph_becomes_the_wallpaper(self):
+        run = morning.fetch_morning()
+        self.wall.assert_called_once_with(run.photo)
+
+    def test_the_window_can_keep_the_wall_to_itself(self):
+        run = morning.fetch_morning(set_wall=False)
+        self.assertEqual(run.kind, SAVED)
+        self.wall.assert_not_called()
 
 
 class Rollover(Morning):
@@ -170,6 +254,15 @@ class Record(Morning):
         self.assertEqual(morning.last_run().kind, UNSET)
         self.ask.assert_not_called()
 
+    def test_a_morning_switched_off_is_recorded(self):
+        with mock.patch.object(morning, "config",
+                               return_value={"autofetch": []}), \
+                mock.patch.object(morning, "autofetch_sources",
+                                  return_value=[]):
+            run = morning.fetch_morning()
+        self.assertEqual((run.kind, run.ok), (OFF, True))
+        self.assertEqual(morning.last_run().kind, OFF)
+
     def test_a_state_directory_that_cannot_be_written_fails_nothing(self):
         # Its parent is a file, so neither reading nor writing can work.
         blocker = DIR / "blocked.txt"
@@ -207,6 +300,22 @@ class Command(Morning):
         self.notify = mock.patch.object(cli, "notify").start()
         self.sleep = mock.patch.object(cli.time, "sleep").start()
 
+    def with_autofetch(self, names):
+        CONFIG.write_text(json.dumps({"autofetch": names}))
+        self.addCleanup(CONFIG.unlink)
+
+    def test_an_empty_list_turns_the_morning_off_quietly(self):
+        self.with_autofetch([])
+        self.assertEqual(self.run_fetch(wait=True), (0, ""))
+        self.notify.assert_not_called()
+        self.ask.assert_not_called()
+
+    def test_a_list_that_names_no_source_is_an_alert(self):
+        self.with_autofetch(["bnig"])
+        self.assertEqual(self.run_fetch(wait=True)[0], 1)
+        self.notify.assert_called_once()
+        self.assertTrue(self.notify.call_args.kwargs["urgent"])
+
     def test_a_photograph_already_held_exits_clean(self):
         self.reply = bing(day(1))
         self.assertEqual(self.run_fetch()[0], 0)
@@ -242,12 +351,21 @@ class Command(Morning):
         self.assertIn("retrying in 30s", said)
 
     def test_the_timer_does_not_wait_for_what_waiting_cannot_change(self):
-        for kind in (HELD, TODAY, UNSET):
+        for kind in (HELD, TODAY, OFF, UNSET):
             with self.subTest(kind=kind), mock.patch.object(
                     cli, "fetch_morning",
                     return_value=Outcome(kind, "bing", "")):
                 self.run_fetch(wait=True)
         self.sleep.assert_not_called()
+
+    def test_only_a_plain_fetch_brings_a_deleted_photograph_back(self):
+        self.run_fetch(wait=True)
+        [photo] = images(DIR)
+        photo.unlink()
+        self.assertEqual(self.run_fetch(wait=True)[0], 0)
+        self.assertEqual(self.photos(), [])
+        self.assertEqual(self.run_fetch()[0], 0)
+        self.assertEqual(self.photos(), [photo.name])
 
     def test_without_the_timers_wait_a_failure_is_not_retried(self):
         self.ask.side_effect = urllib.error.URLError("no route")

@@ -9,6 +9,7 @@ reaches the desktop's Trash or hyprpaper.
 import shutil
 import subprocess
 import tempfile
+import threading
 import unittest
 import urllib.parse
 from pathlib import Path
@@ -206,6 +207,16 @@ class ParseTrash(unittest.TestCase):
                              "2026-10-18T01:19:06")],
         )
 
+    def test_reads_a_name_gio_escaped(self):
+        # As gio prints "Café \x41.jpg": the backslash is escaped
+        # too, so a name that looks like an escape is not one.
+        line = ("trash:///Caf%C3%A9%20%5Cx41.jpg\t2\t(regular)\t"
+                "trash::orig-path=/srv/phot\\xc3\\xb6s/"
+                "Caf\\xc3\\xa9 \\x5cx41.jpg "
+                "trash::deletion-date=2026-10-18T01:19:06")
+        [entry] = library.parse_trash(line + "\n")
+        self.assertEqual(entry.was, Path("/srv/photös/Café \\x41.jpg"))
+
     def test_skips_a_line_that_does_not_say(self):
         self.assertEqual(
             library.parse_trash("trash:///x\t2\t(regular)\t\n"), [])
@@ -315,6 +326,43 @@ class Prune(Setup):
         self.assertEqual(ledger_names(),
                          ["20260905-bing-a.png", "20260906-bing-b.png"])
         self.assertTrue((THUMBS / f"{racing.name}-312x176.png").exists())
+
+
+    def test_a_photograph_fetched_while_pruning_keeps_its_caption(self):
+        # The strip prunes and fetches at once when it opens. One that is
+        # saved while the Trash is being listed is in neither list.
+        photograph("20260905-bing-a.png", title="A")
+
+        def listing_during_the_fetch():
+            photograph("20260906-bing-b.png", title="B")
+            thumbnail_for("20260906-bing-b.png")
+            return []
+
+        with mock.patch.object(library, "in_trash",
+                               side_effect=listing_during_the_fetch):
+            library.prune()
+        self.assertEqual(ledger_names(),
+                         ["20260905-bing-a.png", "20260906-bing-b.png"])
+        self.assertTrue((THUMBS / "20260906-bing-b.png-312x176.png").exists())
+
+    def test_a_caption_added_while_the_ledger_is_rewritten_is_kept(self):
+        photograph("20260905-bing-a.png", title="A")
+        library.remember("20260101-bing-gone.png", "Gone", "", "")
+        fetch = threading.Thread(target=library.remember, args=(
+            "20260906-bing-b.png", "B", "", ""))
+
+        def fetched_meanwhile(name, _present, _trashed):
+            if fetch.ident is None:
+                fetch.start()
+                fetch.join(0.2)    # long enough to add it, were it let
+            return name == "20260101-bing-gone.png"
+
+        with mock.patch.object(library, "in_trash", return_value=[]), \
+                mock.patch.object(library, "_is_gone", fetched_meanwhile):
+            library.prune()
+        fetch.join()
+        self.assertEqual(ledger_names(),
+                         ["20260905-bing-a.png", "20260906-bing-b.png"])
 
 
 class Deleting(Setup):

@@ -8,9 +8,11 @@ in here knows about a window or a command line.
 from __future__ import annotations
 
 import contextlib
+import os
 import re
 import struct
 import subprocess
+import threading
 import time
 import unicodedata
 from pathlib import Path
@@ -86,6 +88,7 @@ _JPEG_SOF_SKIP = (0xC4, 0xC8, 0xCC)
 _YYYYMMDD_LEN = 8
 _WEBP_HEAD_LEN = 12            # "RIFF", a size, "WEBP"
 _ORIG_PATH = "trash::orig-path="
+_GIO_ESCAPE = re.compile(rb"\\x([0-9a-f]{2})")
 _GIO_TIMEOUT_S = 15
 # What gui.thumbs writes: '<photo>-<w>x<h>.png'.
 _CACHE_NAME = re.compile(r"(?P<photo>.+)-\d+x\d+\.png")
@@ -94,6 +97,10 @@ _REMOTE_CACHE_NAME = re.compile(r"remote-[0-9a-f]{16}-\d+x\d+\.png")
 
 
 # --- credits --------------------------------------------------------------
+
+# The strip prunes the ledger while its fetch adds a line. Pruning writes the
+# whole file back, without a line added since it was read.
+_LEDGER_LOCK = threading.Lock()
 
 
 def credits() -> dict[str, tuple[str, str, str]]:
@@ -110,10 +117,11 @@ def credits() -> dict[str, tuple[str, str, str]]:
 
 def remember(name: str, title: str, byline: str, url: str) -> None:
     """Idempotent: re-downloading a file must not add a second line for it."""
-    if name in credits():
-        return
-    with CREDITS.open("a") as fh:
-        fh.write(f"{name}\t{title}\t{byline}\t{url}\n")
+    with _LEDGER_LOCK:
+        if name in credits():
+            return
+        with CREDITS.open("a") as fh:
+            fh.write(f"{name}\t{title}\t{byline}\t{url}\n")
 
 
 # --- what's on screen -----------------------------------------------------
@@ -266,10 +274,8 @@ def is_image(path: Path) -> bool:
 def set_wallpaper(image: Path, push: bool = True) -> None:
     """Repoint .current (durable) and push to every output (immediate).
 
-    hyprpaper 0.8's empty-monitor wildcard -- `wallpaper ",path"` -- is
-    accepted over IPC and silently does nothing, so name each output. Resolve
-    first: .current must not point at another symlink, or pruning the middle
-    link leaves it dangling.
+    Resolve first: .current must not point at another symlink, or pruning
+    the middle link leaves it dangling.
     """
     image = image.resolve(strict=True)
     DIR.mkdir(parents=True, exist_ok=True)
@@ -385,6 +391,13 @@ def trash(path: Path) -> str:
     return UNLINKED
 
 
+def _unescape(text: str) -> str:
+    """The filename behind one gio printed: it writes every byte outside
+    printable ASCII, and the backslash itself, as \\xNN."""
+    return os.fsdecode(_GIO_ESCAPE.sub(
+        lambda match: bytes.fromhex(match[1].decode()), text.encode()))
+
+
 def parse_trash(listing: str) -> list[Trashed]:
     """The wastebasket's entries out of `gio list -u -a
     trash::orig-path,trash::deletion-date trash:///`, one per line:
@@ -400,7 +413,8 @@ def parse_trash(listing: str) -> list[Trashed]:
         attrs = rest.rpartition("\t")[2]
         orig, _, when = attrs.partition(" trash::deletion-date=")
         if uri and orig.startswith(_ORIG_PATH):
-            out.append(Trashed(uri, Path(orig.removeprefix(_ORIG_PATH)), when))
+            was = Path(_unescape(orig.removeprefix(_ORIG_PATH)))
+            out.append(Trashed(uri, was, when))
     return out
 
 
@@ -468,7 +482,11 @@ def names_in_trash(entries: list[Trashed], folder: Path = DIR) -> set[str]:
 
 
 def _is_gone(name: str, present: set[str], trashed: set[str]) -> bool:
-    return name not in present and name not in trashed
+    """In neither list, and still not in the folder: a photograph fetched
+    since the lists were made is in neither. Its file is saved before its
+    caption, so a caption already in the ledger has its file in place."""
+    return (name not in present and name not in trashed
+            and not (DIR / name).is_file())
 
 
 def _prune_ledger(present: set[str], trashed: set[str]) -> None:
@@ -515,7 +533,8 @@ def prune() -> None:
     cannot be read, and not when the folder looks empty, which is also how
     an unmounted drive looks. The folder is read before the Trash, so a
     photograph deleted in between still counts as present rather than as
-    missing from both lists.
+    missing from both lists. One that arrives in between is in neither,
+    so the folder is asked again before anything goes (_is_gone).
     """
     try:
         present = {entry.name for entry in DIR.iterdir()}
@@ -524,7 +543,8 @@ def prune() -> None:
         return
     if not present:
         return
-    _prune_ledger(present, trashed)
+    with _LEDGER_LOCK:
+        _prune_ledger(present, trashed)
     _prune_thumbnails(present, trashed)
 
 
