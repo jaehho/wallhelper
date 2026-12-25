@@ -72,7 +72,7 @@ class WallPusher:
     """Latest wins, one at a time.
 
     A push blocks on hyprpaper decoding the photograph, about a tenth of
-    a second per output, so holding an arrow must not queue one per tile.
+    a second, so holding an arrow must not queue one per tile.
     The first goes at once; whatever is wanted when it lands goes next,
     and everything passed over in between never goes at all.
     """

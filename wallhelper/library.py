@@ -266,10 +266,8 @@ def is_image(path: Path) -> bool:
 def set_wallpaper(image: Path, push: bool = True) -> None:
     """Repoint .current (durable) and push to every output (immediate).
 
-    hyprpaper 0.8's empty-monitor wildcard -- `wallpaper ",path"` -- is
-    accepted over IPC and silently does nothing, so name each output. Resolve
-    first: .current must not point at another symlink, or pruning the middle
-    link leaves it dangling.
+    Resolve first: .current must not point at another symlink, or pruning
+    the middle link leaves it dangling.
     """
     image = image.resolve(strict=True)
     DIR.mkdir(parents=True, exist_ok=True)

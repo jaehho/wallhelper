@@ -28,7 +28,7 @@
 #
 # What lands in the scratch folder:
 #   hyprctl.log   every hyprctl call; moving the selection logs a
-#                 `hyprpaper wallpaper DEV-1,<photo>` for its one monitor
+#                 `hyprpaper wallpaper ,<photo>`, for every monitor
 #   notify.log    notify-send's arguments
 #   open.log      the links O and the source's name open
 #   broadwayd.log the display server's own output
@@ -57,8 +57,8 @@ DEV="${WALLHELPER_DEV:-${XDG_CACHE_HOME:-$HOME/.cache}/wallhelper-dev}"
 # that reaches the desktop, and logs what it was asked instead.
 write_stubs() {
   mkdir -p "$DEV/bin"
-  # One monitor, so a wallpaper push names it and lands in the log. No
-  # hyprpaper answers listactive, so the wall is whatever .current says.
+  # One monitor, the focused one. No hyprpaper answers listactive, so the
+  # wall is whatever .current says.
   cat > "$DEV/bin/hyprctl" <<STUB
 #!/bin/sh
 printf '%s\n' "\$*" >> "$DEV/hyprctl.log"
